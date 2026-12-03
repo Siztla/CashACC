@@ -22,9 +22,10 @@ class CashTests(unittest.TestCase):
         header = ["Даты —", datetime(2026, 12, 1), "2 декабря", "3 декабря"]
         self.assertEqual(column_for(header, date(2026, 12, 2)), 3)
         cash = next(line for line in LINES if line.title == "Нал")
-        rent = next(line for line in LINES if line.title == "Аренда")
+        card = next(line for line in LINES if line.title == "Безнал")
+        self.assertEqual([line.title for line in LINES], ["Нал", "Безнал"])
         self.assertEqual(sheet_amount(cash, "1500.50"), 1500.5)
-        self.assertEqual(sheet_amount(rent, "1000.00"), -1000.0)
+        self.assertEqual(sheet_amount(card, "1000.00"), 1000.0)
 
 
 if __name__ == "__main__":

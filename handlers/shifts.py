@@ -50,9 +50,8 @@ private.callback_query.filter(IsAdmin())
 
 HOME_TEXT = (
     "<b>CashACC · PokerSpot</b>\n\n"
-    "День пишется в лист «Платежный календарь месяц»: нал, безнал и расходы по строкам таблицы.\n"
-    "Выручка, группы расходов, изменение за день и остаток считаются формулами в таблице. "
-    "Расход уходит в ячейку со знаком минус."
+    "День пишется в лист «Платежный календарь месяц» только по типам оплаты: нал и безнал.\n"
+    "Итог выручки считает формула таблицы. Накладные и постоянные траты вносит другой бот."
 )
 
 
@@ -237,7 +236,7 @@ async def _to_confirm(message: Message, state: FSMContext) -> None:
         sign = "" if line.income else "−"
         lines.append(f"{esc(line.title)}: {sign}{esc(format_money(raw))}")
     text = f"<b>{esc(format_date(data['shift_date']))}</b>\n\n" + "\n".join(lines)
-    text += "\n\nВыручка и остаток дня таблица посчитает сама."
+    text += "\n\nИтог выручки таблица посчитает сама."
     await state.set_state(Shift.confirm)
     await message.answer(text, reply_markup=confirm_kb())
 
