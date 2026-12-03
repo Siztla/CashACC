@@ -1,0 +1,10 @@
+.env
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.db
+*.db-journal
+data/
+secrets/
+.DS_Store
