@@ -28,6 +28,16 @@ async def init_db() -> None:
                 added_at INTEGER NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS day_entries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                entry_date TEXT NOT NULL,
+                row_number INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                amount TEXT NOT NULL,
+                created_by INTEGER NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS shifts (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 shift_date TEXT NOT NULL,
@@ -82,6 +92,21 @@ async def remove_admin(user_id: int) -> None:
     conn = await get_conn()
     try:
         await conn.execute("DELETE FROM admins WHERE user_id = ?", (user_id,))
+        await conn.commit()
+    finally:
+        await conn.close()
+
+
+async def add_day(entry_date: str, rows: list[tuple[int, str, str]], user_id: int) -> None:
+    conn = await get_conn()
+    try:
+        await conn.executemany(
+            """
+            INSERT INTO day_entries (entry_date, row_number, title, amount, created_by, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            [(entry_date, row, title, amount, user_id, _now()) for row, title, amount in rows],
+        )
         await conn.commit()
     finally:
         await conn.close()

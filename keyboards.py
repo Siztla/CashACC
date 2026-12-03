@@ -17,7 +17,7 @@ def clip(text: str) -> str:
 
 def home_kb() -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
-    builder.button(text="Новая смена", callback_data=Act(a="new"))
+    builder.button(text="Записать день", callback_data=Act(a="new"))
     builder.button(text="Последние смены", callback_data=Act(a="list"))
     builder.button(text="Админ-панель", callback_data=Act(a="admin"))
     builder.adjust(1)
@@ -56,7 +56,7 @@ def skip_kb() -> InlineKeyboardMarkup:
 
 def confirm_kb() -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
-    builder.button(text="Записать смену", callback_data=Act(a="save"))
+    builder.button(text="Записать в таблицу", callback_data=Act(a="save"))
     builder.button(text="Отмена", callback_data=Act(a="cancel"))
     builder.adjust(1)
     return builder.as_markup()

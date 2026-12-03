@@ -26,6 +26,7 @@ from keyboards import (
     void_kb,
 )
 from services import sheets
+from services.daybook import LINES, sheet_amount
 from services.values import closing_balance, format_date, format_money, parse_date, parse_money
 from states import Shift
 from utils.htmlsafe import esc
@@ -49,9 +50,9 @@ private.callback_query.filter(IsAdmin())
 
 HOME_TEXT = (
     "<b>CashACC · PokerSpot</b>\n\n"
-    "Кассовая смена пишется в базу и в лист «Кассовые смены».\n"
-    "Конец смены считается так: начало + наличные − инкассация − расходы. "
-    "Безнал в остаток кассы не входит."
+    "День пишется в лист «Платежный календарь месяц»: нал, безнал и расходы по строкам таблицы.\n"
+    "Выручка, группы расходов, изменение за день и остаток считаются формулами в таблице. "
+    "Расход уходит в ячейку со знаком минус."
 )
 
 
@@ -141,19 +142,47 @@ async def cancel(event: CallbackQuery | Message, state: FSMContext) -> None:
     await show_home(message, state)
 
 
+def _prompt(index: int) -> str:
+    line = LINES[index]
+    previous = LINES[index - 1].section if index else ""
+    head = f"<b>{esc(line.section)}</b>\n\n" if line.section != previous else ""
+    kind = "поступление" if line.income else "расход"
+    return f"{head}{esc(line.title)} — {kind}.\nСумма или «Пропустить», если по этой строке пусто."
+
+
+async def _ask_line(message: Message, state: FSMContext, edit: bool = False) -> None:
+    data = await state.get_data()
+    index = data["index"]
+    if index >= len(LINES):
+        await _to_confirm(message, state)
+        return
+    await state.set_state(Shift.amount)
+    text = _prompt(index)
+    if edit:
+        await message.edit_text(text, reply_markup=skip_kb())
+    else:
+        await message.answer(text, reply_markup=skip_kb())
+
+
+async def _begin_day(message: Message, state: FSMContext, shift_date: str, edit: bool = False) -> None:
+    await state.set_data({"shift_date": shift_date, "index": 0, "amounts": {}})
+    await _ask_line(message, state, edit=edit)
+
+
 @private.callback_query(Act.filter(F.a == "new"))
 async def new_shift(callback: CallbackQuery, state: FSMContext) -> None:
     await state.set_state(Shift.date)
     await state.set_data({})
-    await callback.message.edit_text("Дата смены. Можно нажать «Сегодня» или написать 24.11.2026.", reply_markup=today_kb())
+    await callback.message.edit_text(
+        "Дата дня в календаре. Можно нажать «Сегодня» или написать 03.12.2026.",
+        reply_markup=today_kb(),
+    )
     await callback.answer()
 
 
 @private.callback_query(Act.filter(F.a == "today"), Shift.date)
 async def today(callback: CallbackQuery, state: FSMContext) -> None:
-    await state.update_data(shift_date=_today())
-    await state.set_state(Shift.name)
-    await callback.message.edit_text("Название смены: утро, день, вечер или как принято в клубе.", reply_markup=cancel_kb())
+    await _begin_day(callback.message, state, _today(), edit=True)
     await callback.answer()
 
 
@@ -161,124 +190,76 @@ async def today(callback: CallbackQuery, state: FSMContext) -> None:
 async def shift_date(message: Message, state: FSMContext) -> None:
     parsed = parse_date(message.text or "")
     if parsed is None:
-        await message.answer("Дата нужна в виде 24.11.2026.", reply_markup=today_kb())
+        await message.answer("Дата нужна в виде 03.12.2026.", reply_markup=today_kb())
         return
-    await state.update_data(shift_date=parsed)
-    await state.set_state(Shift.name)
-    await message.answer("Название смены: утро, день, вечер или как принято в клубе.", reply_markup=cancel_kb())
+    await _begin_day(message, state, parsed)
 
 
-@private.message(F.text, Shift.name)
-async def shift_name(message: Message, state: FSMContext) -> None:
-    name = (message.text or "").strip()
-    if not name:
-        await message.answer("Напишите название смены.")
-        return
-    await state.update_data(shift_name=name, me=_person(message.from_user))
-    await state.set_state(Shift.employee)
-    await message.answer("Кто сдаёт смену? Можно нажать «Это я».", reply_markup=me_kb())
-
-
-@private.callback_query(Act.filter(F.a == "me"), Shift.employee)
-async def me(callback: CallbackQuery, state: FSMContext) -> None:
+async def _store_amount(message: Message, state: FSMContext, value: str | None) -> None:
     data = await state.get_data()
-    await state.update_data(employee=data.get("me") or _person(callback.from_user))
-    await state.set_state(Shift.opening)
-    await callback.message.edit_text("Остаток на начало смены.", reply_markup=cancel_kb())
+    index = data["index"]
+    amounts = dict(data.get("amounts") or {})
+    if value is not None:
+        amounts[str(LINES[index].row)] = value
+    data["amounts"] = amounts
+    data["index"] = index + 1
+    await state.set_data(data)
+    await _ask_line(message, state)
+
+
+@private.callback_query(Act.filter(F.a == "skip"), Shift.amount)
+async def skip_line(callback: CallbackQuery, state: FSMContext) -> None:
+    await _store_amount(callback.message, state, None)
     await callback.answer()
 
 
-@private.message(F.text, Shift.employee)
-async def employee(message: Message, state: FSMContext) -> None:
-    name = (message.text or "").strip()
-    if not name:
-        await message.answer("Нужно имя сотрудника.")
-        return
-    await state.update_data(employee=name)
-    await state.set_state(Shift.opening)
-    await message.answer("Остаток на начало смены.", reply_markup=cancel_kb())
-
-
-@private.message(F.text, Shift.opening)
-async def opening(message: Message, state: FSMContext) -> None:
-    await _money_step(message, state, "opening", Shift.cash_in, "Наличные поступления за смену.", cancel_kb())
-
-
-@private.message(F.text, Shift.cash_in)
-async def cash_in(message: Message, state: FSMContext) -> None:
-    await _money_step(message, state, "cash_in", Shift.card_in, "Безналичные поступления. В остаток кассы они не входят.", cancel_kb())
-
-
-@private.message(F.text, Shift.card_in)
-async def card_in(message: Message, state: FSMContext) -> None:
-    await _money_step(message, state, "card_in", Shift.collection, "Инкассация или изъятие наличных. Если не было — 0.", cancel_kb())
-
-
-@private.message(F.text, Shift.collection)
-async def collection(message: Message, state: FSMContext) -> None:
-    await _money_step(message, state, "collection", Shift.expenses, "Расходы из кассы. Если не было — 0.", cancel_kb())
-
-
-@private.message(F.text, Shift.expenses)
-async def expenses(message: Message, state: FSMContext) -> None:
+@private.message(F.text, Shift.amount)
+async def line_amount(message: Message, state: FSMContext) -> None:
     value = parse_money(message.text or "")
     if value is None:
-        await message.answer("Нужна сумма: 0, 1500 или 1 500,50.")
+        await message.answer("Нужна сумма: 1500 или 1 500,50. Пустую строку пропустите кнопкой.")
         return
-    await state.update_data(expenses=value)
-    await state.set_state(Shift.comment)
-    await message.answer("Комментарий к смене или «Пропустить».", reply_markup=skip_kb())
+    await _store_amount(message, state, value)
 
 
-@private.callback_query(Act.filter(F.a == "skip"), Shift.comment)
-async def skip_comment(callback: CallbackQuery, state: FSMContext) -> None:
-    await _to_confirm(callback.message, state, "")
-    await callback.answer()
-
-
-@private.message(F.text, Shift.comment)
-async def comment(message: Message, state: FSMContext) -> None:
-    text = (message.text or "").strip()
-    if text.lower() in {"-", "пропустить", "нет"}:
-        text = ""
-    await _to_confirm(message, state, text)
-
-
-async def _to_confirm(message: Message, state: FSMContext, comment_text: str) -> None:
+async def _to_confirm(message: Message, state: FSMContext) -> None:
     data = await state.get_data()
-    closing = closing_balance(data["opening"], data["cash_in"], data["collection"], data["expenses"])
-    data["closing"] = closing
-    data["comment"] = comment_text
-    await state.set_data(data)
+    amounts = data.get("amounts") or {}
+    if not amounts:
+        await state.clear()
+        await message.answer("Все строки пропущены, записывать нечего.", reply_markup=home_kb())
+        return
+    lines = []
+    for line in LINES:
+        raw = amounts.get(str(line.row))
+        if raw is None:
+            continue
+        sign = "" if line.income else "−"
+        lines.append(f"{esc(line.title)}: {sign}{esc(format_money(raw))}")
+    text = f"<b>{esc(format_date(data['shift_date']))}</b>\n\n" + "\n".join(lines)
+    text += "\n\nВыручка и остаток дня таблица посчитает сама."
     await state.set_state(Shift.confirm)
-    await message.answer(_summary(data), reply_markup=confirm_kb())
+    await message.answer(text, reply_markup=confirm_kb())
 
 
 @private.callback_query(Act.filter(F.a == "save"), Shift.confirm)
 async def save(callback: CallbackQuery, state: FSMContext) -> None:
     data = await state.get_data()
-    shift_id = await db.add_shift(data, callback.from_user.id)
-    row = [
-        sheets.stamp(),
-        shift_id,
-        format_date(data["shift_date"]),
-        data["shift_name"],
-        data["employee"],
-        data["opening"],
-        data["cash_in"],
-        data["card_in"],
-        data["collection"],
-        data["expenses"],
-        data["closing"],
-        data.get("comment", ""),
-        "проведена",
-        callback.from_user.id,
-    ]
-    sheet_row, error = await asyncio.to_thread(sheets.append_row, row)
-    await db.set_sheet_row(shift_id, sheet_row)
+    amounts = {int(row): value for row, value in (data.get("amounts") or {}).items()}
+    stored = []
+    cells = {}
+    for line in LINES:
+        raw = amounts.get(line.row)
+        if raw is None:
+            continue
+        stored.append((line.row, line.title, raw))
+        cells[line.row] = sheet_amount(line, raw)
+    await db.add_day(data["shift_date"], stored, callback.from_user.id)
+    day = datetime.strptime(data["shift_date"], "%Y-%m-%d").date()
+    error = await asyncio.to_thread(sheets.write_day, day, cells)
     await state.clear()
-    note = f"\n\n{esc(error)}" if error else "\n\nСтрока добавлена в лист «Кассовые смены»."
-    await callback.message.edit_text(f"Смена #{shift_id} записана.{note}", reply_markup=home_kb())
+    note = f"\n\n{esc(error)}" if error else "\n\nСуммы записаны в колонку этого дня."
+    await callback.message.edit_text(f"День {esc(format_date(data['shift_date']))} сохранён.{note}", reply_markup=home_kb())
     await callback.answer()
 
 
@@ -335,7 +316,7 @@ async def admin(callback: CallbackQuery, state: FSMContext) -> None:
 @private.callback_query(Act.filter(F.a == "sheet"))
 async def sheet(callback: CallbackQuery) -> None:
     title, error = await asyncio.to_thread(sheets.spreadsheet_title)
-    text = f"Таблица не открылась.\n\n{error}" if error else f"Таблица подключена: {title}.\nЛист: Кассовые смены."
+    text = f"Таблица не открылась.\n\n{error}" if error else f"Таблица подключена: {title}.\nЛист: Платежный календарь месяц."
     await callback.message.edit_text(text, reply_markup=admin_kb())
     await callback.answer()
 

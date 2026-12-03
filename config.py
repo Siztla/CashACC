@@ -27,7 +27,7 @@ ADMIN_IDS: set[int] = {
     if part.strip().isdigit()
 }
 DB_PATH = _path(os.getenv("DB_PATH", ""), "data/cash.db")
-SHEET_ID = os.getenv("GOOGLE_SHEETS_ID", "").strip()
+SHEET_ID = os.getenv("GOOGLE_SHEETS_ID", "").strip() or "13FcTX1GIxy8twENX_6Lpi70GkVtwK8IKSlkWKr3kmcE"
 GOOGLE_SA_FILE = _path(os.getenv("GOOGLE_SERVICE_ACCOUNT_FILE", ""), "secrets/service-account.json")
 
 

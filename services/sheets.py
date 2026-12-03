@@ -1,11 +1,12 @@
 import os
-from datetime import datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 import gspread
 from google.oauth2.service_account import Credentials
 
 import config
+from services.daybook import SHEET_NAME, column_for
 
 SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
 SHEET = "Кассовые смены"
@@ -76,6 +77,28 @@ def update_status(row_number: int | None, status: str) -> str | None:
         return None
     except Exception as exc:
         return f"В базе статус изменён, в таблице нет: {exc}"
+
+
+def write_day(day: date, cells: dict[int, str]) -> str | None:
+    """Пишет суммы в колонку дня. cells: номер строки -> значение для ячейки."""
+    if not cells:
+        return "Нет сумм для записи."
+    if not enabled():
+        return "Ключ Google не подключён. День сохранён в базе бота, в таблицу не записан."
+    try:
+        worksheet = _sheet().worksheet(SHEET_NAME)
+        header = worksheet.row_values(1)
+        column = column_for(header, day)
+        if column is None:
+            return f"В листе «{SHEET_NAME}» нет колонки на {day.strftime('%d.%m.%Y')}."
+        data = [
+            {"range": gspread.utils.rowcol_to_a1(row, column), "values": [[value]]}
+            for row, value in sorted(cells.items())
+        ]
+        worksheet.batch_update(data, raw=True)
+        return None
+    except Exception as exc:
+        return f"Не удалось записать день в таблицу: {exc}"
 
 
 def spreadsheet_title() -> tuple[str | None, str | None]:
