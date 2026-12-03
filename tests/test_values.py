@@ -21,9 +21,9 @@ class CashTests(unittest.TestCase):
     def test_day_column_and_sign(self):
         header = ["Даты —", datetime(2026, 12, 1), "2 декабря", "3 декабря"]
         self.assertEqual(column_for(header, date(2026, 12, 2)), 3)
-        cash = next(line for line in LINES if line.title == "Нал")
-        card = next(line for line in LINES if line.title == "Безнал")
-        self.assertEqual([line.title for line in LINES], ["Нал", "Безнал"])
+        cash = next(line for line in LINES if line.title == "Наличные")
+        card = next(line for line in LINES if line.title == "Терминал")
+        self.assertEqual([line.title for line in LINES], ["Наличные", "СБП", "Терминал"])
         self.assertEqual(sheet_amount(cash, "1500.50"), 1500.5)
         self.assertEqual(sheet_amount(card, "1000.00"), 1000.0)
 
