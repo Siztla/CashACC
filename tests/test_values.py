@@ -1,0 +1,20 @@
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from services.values import closing_balance, parse_money
+
+
+class CashTests(unittest.TestCase):
+    def test_closing(self):
+        self.assertEqual(closing_balance("1000.00", "5000.00", "4000.00", "200.00"), "1800.00")
+        self.assertEqual(closing_balance("100.00", "0.00", "250.00", "0.00"), "-150.00")
+
+    def test_zero(self):
+        self.assertEqual(parse_money("0"), "0.00")
+
+
+if __name__ == "__main__":
+    unittest.main()
