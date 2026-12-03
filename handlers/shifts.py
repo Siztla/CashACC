@@ -25,7 +25,7 @@ from keyboards import (
     today_kb,
     void_kb,
 )
-from services import sheets
+from services import appscript, sheets
 from services.daybook import LINES, sheet_amount
 from services.values import closing_balance, format_date, format_money, parse_date, parse_money
 from states import Shift
@@ -246,16 +246,16 @@ async def save(callback: CallbackQuery, state: FSMContext) -> None:
     data = await state.get_data()
     amounts = {int(row): value for row, value in (data.get("amounts") or {}).items()}
     stored = []
-    cells = {}
+    entries = []
     for line in LINES:
         raw = amounts.get(line.row)
         if raw is None:
             continue
         stored.append((line.row, line.title, raw))
-        cells[line.row] = sheet_amount(line, raw)
+        entries.append({"key": line.key, "amount": sheet_amount(line, raw)})
     await db.add_day(data["shift_date"], stored, callback.from_user.id)
     day = datetime.strptime(data["shift_date"], "%Y-%m-%d").date()
-    error = await asyncio.to_thread(sheets.write_day, day, cells)
+    error = await asyncio.to_thread(appscript.post_entries, day, entries)
     await state.clear()
     note = f"\n\n{esc(error)}" if error else "\n\nСуммы записаны в колонку этого дня."
     await callback.message.edit_text(f"День {esc(format_date(data['shift_date']))} сохранён.{note}", reply_markup=home_kb())
@@ -314,8 +314,8 @@ async def admin(callback: CallbackQuery, state: FSMContext) -> None:
 
 @private.callback_query(Act.filter(F.a == "sheet"))
 async def sheet(callback: CallbackQuery) -> None:
-    title, error = await asyncio.to_thread(sheets.spreadsheet_title)
-    text = f"Таблица не открылась.\n\n{error}" if error else f"Таблица подключена: {title}.\nЛист: Платежный календарь месяц."
+    error = await asyncio.to_thread(appscript.post_entries, datetime.now(ZoneInfo("Europe/Moscow")).date(), [])
+    text = f"Таблица не открылась.\n\n{esc(error)}" if error else "Таблица подключена: Платежный календарь месяц."
     await callback.message.edit_text(text, reply_markup=admin_kb())
     await callback.answer()
 

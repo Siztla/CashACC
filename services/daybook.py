@@ -34,12 +34,13 @@ class Line:
     title: str
     section: str
     income: bool
+    key: str
 
 
 LINES: tuple[Line, ...] = (
-    Line(7, "Наличные", "Выручка", True),
-    Line(8, "СБП", "Выручка", True),
-    Line(9, "Терминал", "Выручка", True),
+    Line(7, "Наличные", "Выручка", True, "cash"),
+    Line(8, "СБП", "Выручка", True, "sbp"),
+    Line(9, "Терминал", "Выручка", True, "terminal"),
 )
 
 
