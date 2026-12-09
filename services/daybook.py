@@ -38,9 +38,9 @@ class Line:
 
 
 LINES: tuple[Line, ...] = (
-    Line(7, "Наличные", "Выручка", True, "cash"),
-    Line(8, "СБП", "Выручка", True, "sbp"),
-    Line(9, "Терминал", "Выручка", True, "terminal"),
+    Line(8, "Наличные", "Выручка", True, "cash"),
+    Line(9, "СБП", "Выручка", True, "sbp"),
+    Line(10, "Терминал", "Выручка", True, "terminal"),
 )
 
 
