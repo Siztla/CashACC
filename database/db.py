@@ -38,6 +38,18 @@ async def init_db() -> None:
                 created_at INTEGER NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS group_reports (
+                chat_id INTEGER NOT NULL,
+                message_id INTEGER NOT NULL,
+                entry_date TEXT NOT NULL,
+                cash TEXT,
+                sbp TEXT,
+                terminal TEXT,
+                responsible TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL,
+                PRIMARY KEY (chat_id, message_id)
+            );
+
             CREATE TABLE IF NOT EXISTS shifts (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 shift_date TEXT NOT NULL,
@@ -93,6 +105,31 @@ async def remove_admin(user_id: int) -> None:
     try:
         await conn.execute("DELETE FROM admins WHERE user_id = ?", (user_id,))
         await conn.commit()
+    finally:
+        await conn.close()
+
+
+async def save_group_report(
+    chat_id: int,
+    message_id: int,
+    entry_date: str,
+    cash: str | None,
+    sbp: str | None,
+    terminal: str | None,
+    responsible: str,
+) -> bool:
+    conn = await get_conn()
+    try:
+        cur = await conn.execute(
+            """
+            INSERT OR IGNORE INTO group_reports (
+                chat_id, message_id, entry_date, cash, sbp, terminal, responsible, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (chat_id, message_id, entry_date, cash, sbp, terminal, responsible, _now()),
+        )
+        await conn.commit()
+        return cur.rowcount == 1
     finally:
         await conn.close()
 

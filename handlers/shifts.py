@@ -118,9 +118,9 @@ async def _money_step(message: Message, state: FSMContext, key: str, nxt, prompt
     await message.answer(prompt, reply_markup=markup)
 
 
-@router.message(CommandStart())
-@router.message(Command("admin"))
-@router.message(F.text == HOME)
+@router.message(CommandStart(), F.chat.type == "private")
+@router.message(Command("admin"), F.chat.type == "private")
+@router.message(F.text == HOME, F.chat.type == "private")
 async def start(message: Message, state: FSMContext) -> None:
     if not await is_admin(message.from_user.id):
         await message.answer("CashACC ведёт кассовые смены PokerSpot. Доступ выдаёт администратор.")
@@ -384,7 +384,7 @@ async def deny_callback(callback: CallbackQuery) -> None:
     await callback.answer()
 
 
-@router.message()
+@router.message(F.chat.type == "private")
 async def deny_message(message: Message, state: FSMContext) -> None:
     if not await is_admin(message.from_user.id):
         await message.answer("Нет доступа к кассе PokerSpot.")

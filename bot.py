@@ -13,6 +13,7 @@ from aiogram.fsm.storage.memory import MemoryStorage
 
 import config
 from database.db import init_db
+from handlers.group import router as group_router
 from handlers.shifts import private, router as public_router
 
 
@@ -33,6 +34,7 @@ async def main() -> int:
             return 1
         logging.info("CashACC запущен: @%s", me.username)
         dispatcher = Dispatcher(storage=MemoryStorage())
+        dispatcher.include_router(group_router)
         dispatcher.include_router(private)
         dispatcher.include_router(public_router)
         await bot.delete_webhook(drop_pending_updates=True)
