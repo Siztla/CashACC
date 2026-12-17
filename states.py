@@ -3,6 +3,7 @@ from aiogram.fsm.state import State, StatesGroup
 
 class Shift(StatesGroup):
     date = State()
+    report = State()
     amount = State()
     name = State()
     employee = State()
@@ -13,4 +14,5 @@ class Shift(StatesGroup):
     expenses = State()
     comment = State()
     confirm = State()
+    period = State()
     admin_id = State()

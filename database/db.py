@@ -45,6 +45,18 @@ async def init_db() -> None:
                 cash TEXT,
                 sbp TEXT,
                 terminal TEXT,
+                terminal_app TEXT,
+                deferred TEXT,
+                tables_amount TEXT,
+                compliments TEXT,
+                expense_cash TEXT,
+                expense_cash_note TEXT NOT NULL DEFAULT '',
+                expense_safe TEXT,
+                expense_safe_note TEXT NOT NULL DEFAULT '',
+                total_cash TEXT,
+                total_cash_note TEXT NOT NULL DEFAULT '',
+                total_all TEXT,
+                other_income TEXT,
                 responsible TEXT NOT NULL DEFAULT '',
                 created_at INTEGER NOT NULL,
                 PRIMARY KEY (chat_id, message_id)
@@ -69,6 +81,7 @@ async def init_db() -> None:
             );
             """
         )
+        await _ensure_report_columns(conn)
         for admin_id in config.ADMIN_IDS:
             await conn.execute(
                 "INSERT OR IGNORE INTO admins (user_id, added_at) VALUES (?, ?)",
@@ -77,6 +90,16 @@ async def init_db() -> None:
         await conn.commit()
     finally:
         await conn.close()
+    await import_known_reports()
+
+
+async def import_known_reports() -> None:
+    from database.history import IMPORT_CHAT, december_reports
+
+    for report in december_reports():
+        if await latest_for_date(report.entry_date):
+            continue
+        await save_group_report(IMPORT_CHAT, int(report.entry_date.replace("-", "")), report)
 
 
 async def get_admin_ids() -> set[int]:
@@ -109,29 +132,161 @@ async def remove_admin(user_id: int) -> None:
         await conn.close()
 
 
-async def save_group_report(
-    chat_id: int,
-    message_id: int,
-    entry_date: str,
-    cash: str | None,
-    sbp: str | None,
-    terminal: str | None,
-    responsible: str,
-) -> bool:
+async def _ensure_report_columns(conn: aiosqlite.Connection) -> None:
+    cur = await conn.execute("PRAGMA table_info(group_reports)")
+    have = {row["name"] for row in await cur.fetchall()}
+    columns = {
+        "terminal_app": "TEXT",
+        "deferred": "TEXT",
+        "tables_amount": "TEXT",
+        "compliments": "TEXT",
+        "expense_cash": "TEXT",
+        "expense_cash_note": "TEXT NOT NULL DEFAULT ''",
+        "expense_safe": "TEXT",
+        "expense_safe_note": "TEXT NOT NULL DEFAULT ''",
+        "total_cash": "TEXT",
+        "total_cash_note": "TEXT NOT NULL DEFAULT ''",
+        "total_all": "TEXT",
+        "other_income": "TEXT",
+    }
+    for name, column_type in columns.items():
+        if name not in have:
+            await conn.execute(f"ALTER TABLE group_reports ADD COLUMN {name} {column_type}")
+
+
+async def save_group_report(chat_id: int, message_id: int, report) -> bool:
     conn = await get_conn()
     try:
         cur = await conn.execute(
             """
             INSERT OR IGNORE INTO group_reports (
-                chat_id, message_id, entry_date, cash, sbp, terminal, responsible, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                chat_id, message_id, entry_date, cash, sbp, terminal, terminal_app,
+                deferred, tables_amount, compliments, expense_cash, expense_cash_note,
+                expense_safe, expense_safe_note, total_cash, total_cash_note, total_all,
+                other_income,
+                responsible, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (chat_id, message_id, entry_date, cash, sbp, terminal, responsible, _now()),
+            (chat_id, message_id, *_report_values(report), _now()),
         )
         await conn.commit()
         return cur.rowcount == 1
     finally:
         await conn.close()
+
+
+def _report_values(report) -> tuple:
+    return (
+        report.entry_date,
+        report.cash,
+        report.sbp,
+        report.terminal,
+        report.terminal_app,
+        report.deferred,
+        report.tables,
+        report.compliments,
+        report.expense_cash,
+        report.expense_cash_note,
+        report.expense_safe,
+        report.expense_safe_note,
+        report.total_cash,
+        report.total_cash_note,
+        report.total_all,
+        getattr(report, "other", None),
+        report.responsible,
+    )
+
+
+async def get_group_report(chat_id: int, message_id: int) -> dict | None:
+    conn = await get_conn()
+    try:
+        cur = await conn.execute(
+            "SELECT * FROM group_reports WHERE chat_id = ? AND message_id = ?",
+            (chat_id, message_id),
+        )
+        row = await cur.fetchone()
+        return dict(row) if row else None
+    finally:
+        await conn.close()
+
+
+async def latest_for_date(entry_date: str) -> dict | None:
+    conn = await get_conn()
+    try:
+        cur = await conn.execute(
+            """
+            SELECT * FROM group_reports
+            WHERE entry_date = ?
+            ORDER BY created_at DESC, message_id DESC
+            LIMIT 1
+            """,
+            (entry_date,),
+        )
+        row = await cur.fetchone()
+        return dict(row) if row else None
+    finally:
+        await conn.close()
+
+
+async def replace_group_report(chat_id: int, message_id: int, report) -> None:
+    conn = await get_conn()
+    try:
+        await conn.execute(
+            """
+            UPDATE group_reports SET
+                entry_date = ?, cash = ?, sbp = ?, terminal = ?, terminal_app = ?,
+                deferred = ?, tables_amount = ?, compliments = ?,
+                expense_cash = ?, expense_cash_note = ?,
+                expense_safe = ?, expense_safe_note = ?,
+                total_cash = ?, total_cash_note = ?, total_all = ?, other_income = ?,
+                responsible = ?
+            WHERE chat_id = ? AND message_id = ?
+            """,
+            (*_report_values(report), chat_id, message_id),
+        )
+        await conn.commit()
+    finally:
+        await conn.close()
+
+
+async def report_months() -> list[tuple[int, int]]:
+    conn = await get_conn()
+    try:
+        cur = await conn.execute(
+            """
+            SELECT DISTINCT substr(entry_date, 1, 7) AS month
+            FROM group_reports
+            ORDER BY month DESC
+            """
+        )
+        rows = await cur.fetchall()
+    finally:
+        await conn.close()
+    months = []
+    for row in rows:
+        year, month = row["month"].split("-")
+        months.append((int(year), int(month)))
+    return months
+
+
+async def reports_between(start: str, end: str) -> list[dict]:
+    conn = await get_conn()
+    try:
+        cur = await conn.execute(
+            """
+            SELECT * FROM group_reports
+            WHERE entry_date >= ? AND entry_date <= ?
+            ORDER BY entry_date, created_at
+            """,
+            (start, end),
+        )
+        rows = [dict(row) for row in await cur.fetchall()]
+    finally:
+        await conn.close()
+    latest: dict[str, dict] = {}
+    for row in rows:
+        latest[row["entry_date"]] = row
+    return [latest[key] for key in sorted(latest)]
 
 
 async def add_day(entry_date: str, rows: list[tuple[int, str, str]], user_id: int) -> None:

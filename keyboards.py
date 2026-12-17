@@ -17,9 +17,39 @@ def clip(text: str) -> str:
 
 def home_kb() -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
-    builder.button(text="Записать день", callback_data=Act(a="new"))
+    builder.button(text="Отчёт за период", callback_data=Act(a="period"))
     builder.button(text="Последние смены", callback_data=Act(a="list"))
     builder.button(text="Админ-панель", callback_data=Act(a="admin"))
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+_MONTHS = (
+    "",
+    "Январь",
+    "Февраль",
+    "Март",
+    "Апрель",
+    "Май",
+    "Июнь",
+    "Июль",
+    "Август",
+    "Сентябрь",
+    "Октябрь",
+    "Ноябрь",
+    "Декабрь",
+)
+
+
+def period_kb(months: list[tuple[int, int]]) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    for year, month in months:
+        builder.button(
+            text=f"{_MONTHS[month]} {year}",
+            callback_data=Act(a="pmon", i=year * 100 + month),
+        )
+    builder.button(text="Свои даты", callback_data=Act(a="pcustom"))
+    builder.button(text="Отмена", callback_data=Act(a="cancel"))
     builder.adjust(1)
     return builder.as_markup()
 
@@ -49,14 +79,6 @@ def me_kb() -> InlineKeyboardMarkup:
 def skip_kb() -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     builder.button(text="Пропустить", callback_data=Act(a="skip"))
-    builder.button(text="Отмена", callback_data=Act(a="cancel"))
-    builder.adjust(1)
-    return builder.as_markup()
-
-
-def confirm_kb() -> InlineKeyboardMarkup:
-    builder = InlineKeyboardBuilder()
-    builder.button(text="Записать в таблицу", callback_data=Act(a="save"))
     builder.button(text="Отмена", callback_data=Act(a="cancel"))
     builder.adjust(1)
     return builder.as_markup()
@@ -92,7 +114,6 @@ def void_kb(shift_id: int) -> InlineKeyboardMarkup:
 
 def admin_kb() -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
-    builder.button(text="Проверить таблицу", callback_data=Act(a="sheet"))
     builder.button(text="Администраторы", callback_data=Act(a="admins"))
     builder.button(text="Резервная копия", callback_data=Act(a="backup"))
     builder.button(text="В меню", callback_data=Act(a="home"))

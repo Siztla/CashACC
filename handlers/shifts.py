@@ -1,38 +1,34 @@
 import asyncio
 import os
 from datetime import datetime
-from zoneinfo import ZoneInfo
 
 from aiogram import F, Router
-from aiogram.filters import BaseFilter, Command, CommandStart
+from aiogram.filters import BaseFilter, Command, CommandStart, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, FSInputFile, Message, TelegramObject
 
 import config
 from database import db
+from handlers.period import router as period_router
 from keyboards import (
     HOME,
     Act,
     admin_kb,
     admins_kb,
     cancel_kb,
-    confirm_kb,
     home_kb,
-    me_kb,
     shift_kb,
     shifts_kb,
-    skip_kb,
-    today_kb,
     void_kb,
 )
-from services import appscript, sheets
-from services.daybook import LINES, sheet_amount
-from services.values import closing_balance, format_date, format_money, parse_date, parse_money
+from services import sheets
+from services.values import closing_balance, format_date, format_money, parse_money
 from states import Shift
 from utils.htmlsafe import esc
 
 router = Router(name="cash-public")
 private = Router(name="cash-private")
+private.include_router(period_router)
 
 
 async def is_admin(user_id: int) -> bool:
@@ -49,19 +45,18 @@ private.message.filter(IsAdmin())
 private.callback_query.filter(IsAdmin())
 
 HOME_TEXT = (
-    "<b>CashACC · PokerSpot</b>\n\n"
-    "День пишется в лист «Платежный календарь месяц» только по типам оплаты: наличные, СБП и терминал.\n"
-    "Итог выручки считает формула таблицы. Накладные и постоянные траты вносит другой бот."
+    "<b>Касса PokerSpot</b>\n\n"
+    "Сотрудники пишут отчёт в группу «Кассовые отчеты» как обычно. "
+    "Бот забирает суммы и в группу ничего не пишет.\n"
+    "Отчёты копятся за все месяцы. «Отчёт за период» можно запросить в любой день: "
+    "бот предложит выгрузить записанный месяц или свои даты.\n"
+    "В книге терминал — сумма приложения. Платёжный календарь бот не заполняет."
 )
 
 
 def _person(user) -> str:
     name = " ".join(part for part in (user.first_name or "", user.last_name or "") if part).strip()
     return name or str(user.id)
-
-
-def _today() -> str:
-    return datetime.now(ZoneInfo("Europe/Moscow")).strftime("%Y-%m-%d")
 
 
 def _summary(data: dict) -> str:
@@ -141,124 +136,22 @@ async def cancel(event: CallbackQuery | Message, state: FSMContext) -> None:
     await show_home(message, state)
 
 
-def _prompt(index: int) -> str:
-    line = LINES[index]
-    previous = LINES[index - 1].section if index else ""
-    head = f"<b>{esc(line.section)}</b>\n\n" if line.section != previous else ""
-    kind = "поступление" if line.income else "расход"
-    return f"{head}{esc(line.title)} — {kind}.\nСумма или «Пропустить», если по этой строке пусто."
-
-
-async def _ask_line(message: Message, state: FSMContext, edit: bool = False) -> None:
-    data = await state.get_data()
-    index = data["index"]
-    if index >= len(LINES):
-        await _to_confirm(message, state)
-        return
-    await state.set_state(Shift.amount)
-    text = _prompt(index)
-    if edit:
-        await message.edit_text(text, reply_markup=skip_kb())
-    else:
-        await message.answer(text, reply_markup=skip_kb())
-
-
-async def _begin_day(message: Message, state: FSMContext, shift_date: str, edit: bool = False) -> None:
-    await state.set_data({"shift_date": shift_date, "index": 0, "amounts": {}})
-    await _ask_line(message, state, edit=edit)
-
-
-@private.callback_query(Act.filter(F.a == "new"))
-async def new_shift(callback: CallbackQuery, state: FSMContext) -> None:
-    await state.set_state(Shift.date)
-    await state.set_data({})
-    await callback.message.edit_text(
-        "Дата дня в календаре. Можно нажать «Сегодня» или написать 03.12.2026.",
-        reply_markup=today_kb(),
-    )
-    await callback.answer()
-
-
-@private.callback_query(Act.filter(F.a == "today"), Shift.date)
-async def today(callback: CallbackQuery, state: FSMContext) -> None:
-    await _begin_day(callback.message, state, _today(), edit=True)
-    await callback.answer()
-
-
-@private.message(F.text, Shift.date)
-async def shift_date(message: Message, state: FSMContext) -> None:
-    parsed = parse_date(message.text or "")
-    if parsed is None:
-        await message.answer("Дата нужна в виде 03.12.2026.", reply_markup=today_kb())
-        return
-    await _begin_day(message, state, parsed)
-
-
-async def _store_amount(message: Message, state: FSMContext, value: str | None) -> None:
-    data = await state.get_data()
-    index = data["index"]
-    amounts = dict(data.get("amounts") or {})
-    if value is not None:
-        amounts[str(LINES[index].row)] = value
-    data["amounts"] = amounts
-    data["index"] = index + 1
-    await state.set_data(data)
-    await _ask_line(message, state)
-
-
-@private.callback_query(Act.filter(F.a == "skip"), Shift.amount)
-async def skip_line(callback: CallbackQuery, state: FSMContext) -> None:
-    await _store_amount(callback.message, state, None)
-    await callback.answer()
-
-
-@private.message(F.text, Shift.amount)
-async def line_amount(message: Message, state: FSMContext) -> None:
-    value = parse_money(message.text or "")
-    if value is None:
-        await message.answer("Нужна сумма: 1500 или 1 500,50. Пустую строку пропустите кнопкой.")
-        return
-    await _store_amount(message, state, value)
-
-
-async def _to_confirm(message: Message, state: FSMContext) -> None:
-    data = await state.get_data()
-    amounts = data.get("amounts") or {}
-    if not amounts:
-        await state.clear()
-        await message.answer("Все строки пропущены, записывать нечего.", reply_markup=home_kb())
-        return
-    lines = []
-    for line in LINES:
-        raw = amounts.get(str(line.row))
-        if raw is None:
-            continue
-        sign = "" if line.income else "−"
-        lines.append(f"{esc(line.title)}: {sign}{esc(format_money(raw))}")
-    text = f"<b>{esc(format_date(data['shift_date']))}</b>\n\n" + "\n".join(lines)
-    text += "\n\nИтог выручки таблица посчитает сама."
-    await state.set_state(Shift.confirm)
-    await message.answer(text, reply_markup=confirm_kb())
+@private.message(F.text, StateFilter(None))
+async def pasted_report(message: Message, state: FSMContext) -> None:
+    await show_home(message, state)
 
 
 @private.callback_query(Act.filter(F.a == "save"), Shift.confirm)
 async def save(callback: CallbackQuery, state: FSMContext) -> None:
     data = await state.get_data()
-    amounts = {int(row): value for row, value in (data.get("amounts") or {}).items()}
-    stored = []
-    entries = []
-    for line in LINES:
-        raw = amounts.get(line.row)
-        if raw is None:
-            continue
-        stored.append((line.row, line.title, raw))
-        entries.append({"key": line.key, "amount": sheet_amount(line, raw)})
-    await db.add_day(data["shift_date"], stored, callback.from_user.id)
-    day = datetime.strptime(data["shift_date"], "%Y-%m-%d").date()
-    error = await asyncio.to_thread(appscript.post_entries, day, entries)
+    report = data.get("stored_report")
+    if report is not None and data.get("report_message"):
+        await db.save_group_report(data["report_chat"], data["report_message"], report)
     await state.clear()
-    note = f"\n\n{esc(error)}" if error else "\n\nСуммы записаны в колонку этого дня."
-    await callback.message.edit_text(f"День {esc(format_date(data['shift_date']))} сохранён.{note}", reply_markup=home_kb())
+    await callback.message.edit_text(
+        f"День {esc(format_date(data['shift_date']))} сохранён.",
+        reply_markup=home_kb(),
+    )
     await callback.answer()
 
 
@@ -309,14 +202,6 @@ async def void(callback: CallbackQuery, callback_data: Act) -> None:
 async def admin(callback: CallbackQuery, state: FSMContext) -> None:
     await state.clear()
     await callback.message.edit_text("<b>Админ-панель CashACC</b>", reply_markup=admin_kb())
-    await callback.answer()
-
-
-@private.callback_query(Act.filter(F.a == "sheet"))
-async def sheet(callback: CallbackQuery) -> None:
-    error = await asyncio.to_thread(appscript.post_entries, datetime.now(ZoneInfo("Europe/Moscow")).date(), [])
-    text = f"Таблица не открылась.\n\n{esc(error)}" if error else "Таблица подключена: Платежный календарь месяц."
-    await callback.message.edit_text(text, reply_markup=admin_kb())
     await callback.answer()
 
 
