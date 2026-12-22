@@ -97,9 +97,15 @@ async def import_known_reports() -> None:
     from database.history import IMPORT_CHAT, december_reports
 
     for report in december_reports():
-        if await latest_for_date(report.entry_date):
+        existing = await latest_for_date(report.entry_date)
+        if existing and not _thin_report(existing):
             continue
         await save_group_report(IMPORT_CHAT, int(report.entry_date.replace("-", "")), report)
+
+
+def _thin_report(row: dict) -> bool:
+    """Старая сборка сохраняла только наличные, СБП и терминал."""
+    return row.get("terminal_app") is None and row.get("deferred") is None and row.get("expense_cash") is None
 
 
 async def get_admin_ids() -> set[int]:
