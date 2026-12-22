@@ -37,7 +37,7 @@ async def main() -> int:
         dispatcher.include_router(group_router)
         dispatcher.include_router(private)
         dispatcher.include_router(public_router)
-        await bot.delete_webhook(drop_pending_updates=True)
+        await bot.delete_webhook(drop_pending_updates=False)
         await dispatcher.start_polling(bot)
         return 0
     finally:

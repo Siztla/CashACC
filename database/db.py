@@ -1,5 +1,6 @@
 import os
 import time
+from decimal import Decimal
 from typing import Optional
 
 import aiosqlite
@@ -63,6 +64,16 @@ async def init_db() -> None:
                 PRIMARY KEY (chat_id, message_id)
             );
 
+            CREATE TABLE IF NOT EXISTS safe_spends (
+                chat_id INTEGER NOT NULL,
+                message_id INTEGER NOT NULL,
+                entry_date TEXT NOT NULL,
+                amount TEXT NOT NULL,
+                note TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL,
+                PRIMARY KEY (chat_id, message_id)
+            );
+
             CREATE TABLE IF NOT EXISTS shifts (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 shift_date TEXT NOT NULL,
@@ -116,6 +127,44 @@ async def import_known_reports() -> None:
 def _thin_report(row: dict) -> bool:
     """Старая сборка сохраняла только наличные, СБП и терминал."""
     return row.get("terminal_app") is None and row.get("deferred") is None and row.get("expense_cash") is None
+
+
+async def save_safe_spend(chat_id: int, message_id: int, entry_date: str, amount: str, note: str) -> None:
+    conn = await get_conn()
+    try:
+        await conn.execute(
+            """
+            INSERT INTO safe_spends (chat_id, message_id, entry_date, amount, note, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(chat_id, message_id) DO UPDATE SET
+                entry_date = excluded.entry_date,
+                amount = excluded.amount,
+                note = excluded.note
+            """,
+            (chat_id, message_id, entry_date, amount, note, _now()),
+        )
+        await conn.commit()
+    finally:
+        await conn.close()
+
+
+async def safe_totals(start: str, end: str) -> dict[str, str]:
+    conn = await get_conn()
+    try:
+        cur = await conn.execute(
+            """
+            SELECT entry_date, amount FROM safe_spends
+            WHERE entry_date >= ? AND entry_date <= ?
+            """,
+            (start, end),
+        )
+        rows = await cur.fetchall()
+    finally:
+        await conn.close()
+    totals: dict[str, Decimal] = {}
+    for row in rows:
+        totals[row["entry_date"]] = totals.get(row["entry_date"], Decimal("0")) + Decimal(row["amount"])
+    return {day: format(amount, "f") for day, amount in totals.items()}
 
 
 async def get_admin_ids() -> set[int]:

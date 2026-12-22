@@ -1,5 +1,7 @@
 import calendar
+from dataclasses import replace
 from datetime import date, datetime
+from decimal import Decimal
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
@@ -38,6 +40,13 @@ async def _send(message: Message, start, end) -> None:
         )
         return
     days = [day_from_report(row["entry_date"], SimpleNamespace(**row)) for row in rows]
+    spends = await db.safe_totals(start.isoformat(), end.isoformat())
+    days = [
+        replace(day, safe=Decimal(spends[day.day.isoformat()]))
+        if day.day.isoformat() in spends
+        else day
+        for day in days
+    ]
     await message.answer(summary_text(start, end, days))
     await message.answer_document(
         BufferedInputFile(workbook_bytes(days, start, end), filename=file_name(start, end)),

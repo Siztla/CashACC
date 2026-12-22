@@ -14,6 +14,7 @@ from openpyxl import load_workbook
 from services.daybook import LINES, column_for, sheet_amount
 from services.ko import KoDay, day_from_report, period_total, workbook_bytes
 from services.report import calendar_changes, parse_report, report_template
+from services.spend import parse_spend
 from services.values import closing_balance, parse_money
 
 
@@ -183,12 +184,20 @@ class CashTests(unittest.TestCase):
         sheet = book.active
         self.assertEqual([cell.value for cell in sheet[1]], list(
             ["Дата", "Наличные", "СБП", "Терминал", "Неплательщики", "Комплимент",
-             "Прочий приход", "Общая выручка", "Расходы Касса", "Чистая выручка", "Сдано нал"]
+             "Прочий приход", "Общая выручка", "Расходы Касса", "Чистая выручка", "Сдано нал",
+             "Расход сейф"]
         ))
         self.assertEqual(sheet["H2"].value, "=SUM(B2,C2,D2,G2)")
         self.assertEqual(sheet["J2"].value, "=H2-I2")
         self.assertEqual(sheet["K2"].value, "=B2-I2")
         self.assertEqual(sheet["H3"].value, "=SUM(H2:H2)")
+
+    def test_spend_group_uses_written_date_and_kilo(self):
+        sent = date(2026, 12, 16)
+        self.assertEqual(parse_spend("16.12  4000 уборщица 11000 зарплата повару", sent)[0], "2026-12-16")
+        self.assertEqual(parse_spend("16.12  4000 уборщица 11000 зарплата повару", sent)[1], "15000.00")
+        self.assertEqual(parse_spend("15.12 - 4к", sent)[:2], ("2026-12-15", "4000.00"))
+        self.assertEqual(parse_spend("покупка ключей-1200", sent)[:2], ("2026-12-16", "1200.00"))
 
 
 if __name__ == "__main__":

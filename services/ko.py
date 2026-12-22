@@ -46,6 +46,7 @@ class KoDay:
     compliment: Decimal
     other: Decimal
     expense: Decimal
+    safe: Decimal = _ZERO
     handed_amount: Decimal | None = None
 
     @property
@@ -85,6 +86,7 @@ def day_from_report(entry_date: str, report) -> KoDay:
             else getattr(report, "other_income", None)
         ),
         expense=abs(_money(getattr(report, "expense_cash", None))),
+        safe=abs(_money(getattr(report, "expense_safe", None))),
         handed_amount=handed_amount,
     )
 
@@ -100,6 +102,7 @@ def period_total(days: list[KoDay]) -> KoDay:
         compliment=sum((item.compliment for item in days), _ZERO),
         other=sum((item.other for item in days), _ZERO),
         expense=sum((item.expense for item in days), _ZERO),
+        safe=sum((item.safe for item in days), _ZERO),
         handed_amount=sum((item.handed for item in days), _ZERO),
     )
 
@@ -148,6 +151,7 @@ def summary_text(start: date, end: date, days: list[KoDay]) -> str:
         ("Расходы касса", total.expense),
         ("Чистая выручка", total.net),
         ("Сдано нал", total.handed),
+        ("Расход сейф", total.safe),
     )
     body = "\n".join(f"{name}: {format_money(format(value, 'f'))}" for name, value in rows)
     return f"<b>К/О {title}</b>\nДней с отчётом: {len(days)}\n\n{body}"
@@ -202,15 +206,19 @@ def workbook_bytes(days: list[KoDay], start: date | None = None, end: date | Non
             sheet.cell(index, 11, f"=B{index}-I{index}")
         for column in (8, 10, 11):
             sheet.cell(index, column).number_format = "#,##0.00"
+        if item is not None and item.safe:
+            cell = sheet.cell(index, 12, float(item.safe))
+            cell.number_format = "#,##0.00"
+    sheet.cell(1, 12, "Расход сейф").font = bold
     last = 1 + len(slots)
     total_row = last + 1
     sheet.cell(total_row, 1, "Итого").font = bold
-    for column in range(2, 12):
+    for column in range(2, 13):
         letter = get_column_letter(column)
         cell = sheet.cell(total_row, column, f"=SUM({letter}2:{letter}{last})")
         cell.font = bold
         cell.number_format = "#,##0.00"
-    for column in range(1, 12):
+    for column in range(1, 13):
         sheet.column_dimensions[get_column_letter(column)].width = 18
     buffer = BytesIO()
     book.save(buffer)
