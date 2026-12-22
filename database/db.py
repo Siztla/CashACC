@@ -57,6 +57,7 @@ async def init_db() -> None:
                 total_cash_note TEXT NOT NULL DEFAULT '',
                 total_all TEXT,
                 other_income TEXT,
+                total_cash_typed INTEGER,
                 responsible TEXT NOT NULL DEFAULT '',
                 created_at INTEGER NOT NULL,
                 PRIMARY KEY (chat_id, message_id)
@@ -98,9 +99,18 @@ async def import_known_reports() -> None:
 
     for report in december_reports():
         existing = await latest_for_date(report.entry_date)
-        if existing and not _thin_report(existing):
+        if (
+            existing
+            and existing.get("chat_id") != IMPORT_CHAT
+            and existing.get("total_cash_typed") is not None
+            and not _thin_report(existing)
+        ):
             continue
-        await save_group_report(IMPORT_CHAT, int(report.entry_date.replace("-", "")), report)
+        message_id = int(report.entry_date.replace("-", ""))
+        if await get_group_report(IMPORT_CHAT, message_id):
+            await replace_group_report(IMPORT_CHAT, message_id, report)
+        else:
+            await save_group_report(IMPORT_CHAT, message_id, report)
 
 
 def _thin_report(row: dict) -> bool:
@@ -154,6 +164,7 @@ async def _ensure_report_columns(conn: aiosqlite.Connection) -> None:
         "total_cash_note": "TEXT NOT NULL DEFAULT ''",
         "total_all": "TEXT",
         "other_income": "TEXT",
+        "total_cash_typed": "INTEGER",
     }
     for name, column_type in columns.items():
         if name not in have:
@@ -169,9 +180,9 @@ async def save_group_report(chat_id: int, message_id: int, report) -> bool:
                 chat_id, message_id, entry_date, cash, sbp, terminal, terminal_app,
                 deferred, tables_amount, compliments, expense_cash, expense_cash_note,
                 expense_safe, expense_safe_note, total_cash, total_cash_note, total_all,
-                other_income,
+                other_income, total_cash_typed,
                 responsible, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (chat_id, message_id, *_report_values(report), _now()),
         )
@@ -199,6 +210,7 @@ def _report_values(report) -> tuple:
         report.total_cash_note,
         report.total_all,
         getattr(report, "other", None),
+        1 if getattr(report, "total_cash_typed", False) else 0,
         report.responsible,
     )
 
@@ -245,7 +257,7 @@ async def replace_group_report(chat_id: int, message_id: int, report) -> None:
                 expense_cash = ?, expense_cash_note = ?,
                 expense_safe = ?, expense_safe_note = ?,
                 total_cash = ?, total_cash_note = ?, total_all = ?, other_income = ?,
-                responsible = ?
+                total_cash_typed = ?, responsible = ?
             WHERE chat_id = ? AND message_id = ?
             """,
             (*_report_values(report), chat_id, message_id),

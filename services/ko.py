@@ -46,6 +46,7 @@ class KoDay:
     compliment: Decimal
     other: Decimal
     expense: Decimal
+    handed_amount: Decimal | None = None
 
     @property
     def gross(self) -> Decimal:
@@ -59,12 +60,18 @@ class KoDay:
 
     @property
     def handed(self) -> Decimal:
-        """Сдано нал = наличные − расходы кассы."""
+        """Сдано нал: число из «Итого наличные», иначе наличные − расходы кассы."""
+        if self.handed_amount is not None:
+            return self.handed_amount
         return self.cash - self.expense
 
 
 def day_from_report(entry_date: str, report) -> KoDay:
-    terminal = _money(getattr(report, "terminal_app", None) or getattr(report, "terminal", None))
+    terminal = _money(getattr(report, "terminal", None))
+    typed = getattr(report, "total_cash_typed", None)
+    handed_amount = None
+    if typed in (1, True, "1") and getattr(report, "total_cash", None) is not None:
+        handed_amount = Decimal(str(report.total_cash)).quantize(Decimal("0.01"))
     return KoDay(
         day=date.fromisoformat(entry_date),
         cash=_money(getattr(report, "cash", None)),
@@ -78,6 +85,7 @@ def day_from_report(entry_date: str, report) -> KoDay:
             else getattr(report, "other_income", None)
         ),
         expense=abs(_money(getattr(report, "expense_cash", None))),
+        handed_amount=handed_amount,
     )
 
 
@@ -92,6 +100,7 @@ def period_total(days: list[KoDay]) -> KoDay:
         compliment=sum((item.compliment for item in days), _ZERO),
         other=sum((item.other for item in days), _ZERO),
         expense=sum((item.expense for item in days), _ZERO),
+        handed_amount=sum((item.handed for item in days), _ZERO),
     )
 
 
@@ -186,7 +195,11 @@ def workbook_bytes(days: list[KoDay], start: date | None = None, end: date | Non
                 cell.number_format = "#,##0.00"
         sheet.cell(index, 8, f"=SUM(B{index},C{index},D{index},G{index})")
         sheet.cell(index, 10, f"=H{index}-I{index}")
-        sheet.cell(index, 11, f"=B{index}-I{index}")
+        if item is not None and item.handed_amount is not None:
+            cell = sheet.cell(index, 11, float(item.handed_amount))
+            cell.number_format = "#,##0.00"
+        else:
+            sheet.cell(index, 11, f"=B{index}-I{index}")
         for column in (8, 10, 11):
             sheet.cell(index, column).number_format = "#,##0.00"
     last = 1 + len(slots)

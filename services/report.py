@@ -206,9 +206,9 @@ def parse_report(text: str) -> CashReport | None:
     amounts = (cash, terminal, sbp, deferred, tables, compliments, expense_cash, expense_safe)
     if all(item is None for item in amounts):
         return None
-    # Общая выручка книги К/О: наличные + СБП + терминал (приложение) + прочий приход.
+    # Общая выручка книги К/О: наличные + СБП + терминал факт + прочий приход.
     # Отложенные и комплименты в эту сумму не входят.
-    total_all_calc = _sum([cash, terminal_app or terminal, sbp])
+    total_all_calc = _sum([cash, terminal, sbp])
     responsible = " ".join(found.get("responsible", "").split())
     return CashReport(
         entry_date=entry_date,

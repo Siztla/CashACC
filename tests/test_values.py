@@ -52,7 +52,7 @@ class CashTests(unittest.TestCase):
         self.assertEqual(report.tables, "1400.00")
         self.assertEqual(report.compliments, "400.00")
         self.assertEqual(report.responsible, "Раковец")
-        self.assertEqual(report.total_all_calc, "47300.00")
+        self.assertEqual(report.total_all_calc, "47650.00")
         self.assertTrue(report.total_mismatch)
         self.assertIsNone(parse_report("добрый день"))
 
@@ -85,8 +85,8 @@ class CashTests(unittest.TestCase):
         self.assertEqual(report.expense_safe_note, "вода")
         self.assertEqual(report.total_cash, "0.00")
         self.assertEqual(report.total_all, "49990.00")
-        self.assertEqual(report.total_all_calc, "49990.00")
-        self.assertFalse(report.total_mismatch)
+        self.assertEqual(report.total_all_calc, "50190.00")
+        self.assertTrue(report.total_mismatch)
 
     def test_blank_template_waits_for_amounts(self):
         blank = report_template(date(2026, 12, 15))
@@ -117,7 +117,7 @@ class CashTests(unittest.TestCase):
         self.assertEqual(report.terminal, "29565.00")
         self.assertEqual(report.terminal_app, "28930.00")
         self.assertEqual(report.sbp, "66523.00")
-        self.assertEqual(report.total_all, "120453.00")
+        self.assertEqual(report.total_all, "121088.00")
         self.assertFalse(report.total_all_typed)
         self.assertEqual(report.responsible, "Поднебесова")
 
@@ -175,9 +175,9 @@ class CashTests(unittest.TestCase):
             expense_cash="-600.00",
         )
         day = day_from_report("2026-12-14", report)
-        self.assertEqual(day.terminal, Decimal("16970.00"))
+        self.assertEqual(day.terminal, Decimal("17170.00"))
         self.assertEqual(day.expense, Decimal("600.00"))
-        self.assertEqual(day.gross, Decimal("49990.00"))
+        self.assertEqual(day.gross, Decimal("50190.00"))
         self.assertEqual(day.handed, Decimal("-600.00"))
         book = load_workbook(BytesIO(workbook_bytes([day])))
         sheet = book.active
